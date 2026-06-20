@@ -1,0 +1,293 @@
+import java.util.ArrayList;
+import java.util.List;
+
+public class AlphaBetaTreeExplorer {
+
+    public static class GameNode {
+        String nodeId;
+        Integer score;
+        boolean maximizingPlayer;
+        List<GameNode> successors;
+
+        boolean explored;
+        double alphaBound;
+        double betaBound;
+
+        public GameNode(String nodeId, Integer score, boolean maximizingPlayer) {
+            this.nodeId = nodeId;
+            this.score = score;
+            this.maximizingPlayer = maximizingPlayer;
+
+            this.successors = new ArrayList<>();
+            this.explored = false;
+            this.alphaBound = Double.NEGATIVE_INFINITY;
+            this.betaBound = Double.POSITIVE_INFINITY;
+        }
+
+        public void addSuccessor(GameNode child) {
+            successors.add(child);
+        }
+    }
+
+    public static class CutBranch {
+        String sourceNode;
+        String destinationNode;
+
+        public CutBranch(String sourceNode, String destinationNode) {
+            this.sourceNode = sourceNode;
+            this.destinationNode = destinationNode;
+        }
+
+        @Override
+        public String toString() {
+            return "[" + sourceNode + " -> " + destinationNode + "]";
+        }
+    }
+
+    public static double runAlphaBeta(
+            GameNode currentNode,
+            double alpha,
+            double beta,
+            boolean maximizingTurn,
+            List<CutBranch> cutBranches) {
+
+        currentNode.explored = true;
+
+        if (currentNode.successors.isEmpty()) {
+            currentNode.alphaBound = alpha;
+            currentNode.betaBound = beta;
+            return currentNode.score;
+        }
+
+        if (maximizingTurn) {
+
+            double bestScore = Double.NEGATIVE_INFINITY;
+
+            for (int i = 0; i < currentNode.successors.size(); i++) {
+
+                GameNode nextNode = currentNode.successors.get(i);
+
+                double evaluation = runAlphaBeta(
+                        nextNode,
+                        alpha,
+                        beta,
+                        false,
+                        cutBranches);
+
+                bestScore = Math.max(bestScore, evaluation);
+                alpha = Math.max(alpha, bestScore);
+
+                if (beta <= alpha) {
+
+                    for (int j = i + 1; j < currentNode.successors.size(); j++) {
+                        cutBranches.add(
+                                new CutBranch(
+                                        currentNode.nodeId,
+                                        currentNode.successors.get(j).nodeId));
+                    }
+                    break;
+                }
+            }
+
+            currentNode.score = (int) bestScore;
+            currentNode.alphaBound = alpha;
+            currentNode.betaBound = beta;
+
+            return bestScore;
+
+        } else {
+
+            double bestScore = Double.POSITIVE_INFINITY;
+
+            for (int i = 0; i < currentNode.successors.size(); i++) {
+
+                GameNode nextNode = currentNode.successors.get(i);
+
+                double evaluation = runAlphaBeta(
+                        nextNode,
+                        alpha,
+                        beta,
+                        true,
+                        cutBranches);
+
+                bestScore = Math.min(bestScore, evaluation);
+                beta = Math.min(beta, bestScore);
+
+                if (beta <= alpha) {
+
+                    for (int j = i + 1; j < currentNode.successors.size(); j++) {
+                        cutBranches.add(
+                                new CutBranch(
+                                        currentNode.nodeId,
+                                        currentNode.successors.get(j).nodeId));
+                    }
+                    break;
+                }
+            }
+
+            currentNode.score = (int) bestScore;
+            currentNode.alphaBound = alpha;
+            currentNode.betaBound = beta;
+
+            return bestScore;
+        }
+    }
+
+    public static void generateDotGraph(
+            GameNode currentNode,
+            StringBuilder graphBuilder,
+            List<CutBranch> cutBranches) {
+
+        String role = currentNode.maximizingPlayer ? "MAX" : "MIN";
+
+        String scoreText =
+                (currentNode.score != null)
+                        ? String.valueOf(currentNode.score)
+                        : "?";
+
+        String alphaText =
+                (currentNode.alphaBound == Double.NEGATIVE_INFINITY)
+                        ? "-\\u221E"
+                        : String.format("%.0f", currentNode.alphaBound);
+
+        String betaText =
+                (currentNode.betaBound == Double.POSITIVE_INFINITY)
+                        ? "\\u221E"
+                        : String.format("%.0f", currentNode.betaBound);
+
+        if (currentNode.successors.isEmpty()) {
+
+            graphBuilder.append(
+                    String.format(
+                            "    \"%s\" [label=\"%s\\nValue: %s\", shape=box];\n",
+                            currentNode.nodeId,
+                            currentNode.nodeId,
+                            scoreText));
+
+        } else {
+
+            String shapeStyle =
+                    currentNode.maximizingPlayer
+                            ? "triangle"
+                            : "invtriangle";
+
+            String label =
+                    String.format(
+                            "%s\\n(%s)\\nVal: %s\\nalpha:%s | beta:%s",
+                            currentNode.nodeId,
+                            role,
+                            scoreText,
+                            alphaText,
+                            betaText);
+
+            graphBuilder.append(
+                    String.format(
+                            "    \"%s\" [label=\"%s\", shape=%s];\n",
+                            currentNode.nodeId,
+                            label,
+                            shapeStyle));
+        }
+
+        for (GameNode child : currentNode.successors) {
+
+            generateDotGraph(child, graphBuilder, cutBranches);
+
+            boolean branchPruned = false;
+
+            for (CutBranch edge : cutBranches) {
+
+                if (edge.sourceNode.equals(currentNode.nodeId)
+                        && edge.destinationNode.equals(child.nodeId)) {
+
+                    branchPruned = true;
+                    break;
+                }
+            }
+
+            if (branchPruned) {
+
+                graphBuilder.append(
+                        String.format(
+                                "    \"%s\" -> \"%s\" [style=dashed, color=gray, label=\"PRUNED\"];\n",
+                                currentNode.nodeId,
+                                child.nodeId));
+
+            } else {
+
+                graphBuilder.append(
+                        String.format(
+                                "    \"%s\" -> \"%s\" [style=solid];\n",
+                                currentNode.nodeId,
+                                child.nodeId));
+            }
+        }
+    }
+
+    public static void main(String[] args) {
+
+        GameNode rootNode = new GameNode("Start", null, true);
+
+        GameNode level1A = new GameNode("NodeA", null, false);
+        GameNode level1B = new GameNode("NodeB", null, false);
+
+        rootNode.addSuccessor(level1A);
+        rootNode.addSuccessor(level1B);
+
+        GameNode level2A = new GameNode("NodeC", null, true);
+        GameNode level2B = new GameNode("NodeD", null, true);
+        GameNode level2C = new GameNode("NodeE", null, true);
+        GameNode level2D = new GameNode("NodeF", null, true);
+
+        level1A.addSuccessor(level2A);
+        level1A.addSuccessor(level2B);
+
+        level1B.addSuccessor(level2C);
+        level1B.addSuccessor(level2D);
+
+        level2A.addSuccessor(new GameNode("P1", 4, true));
+        level2A.addSuccessor(new GameNode("P2", 8, true));
+
+        level2B.addSuccessor(new GameNode("P3", 5, true));
+        level2B.addSuccessor(new GameNode("P4", 2, true));
+
+        level2C.addSuccessor(new GameNode("P5", 7, true));
+        level2C.addSuccessor(new GameNode("P6", 10, true));
+
+        level2D.addSuccessor(new GameNode("P7", 1, true));
+        level2D.addSuccessor(new GameNode("P8", 3, true));
+
+        List<CutBranch> cutBranches = new ArrayList<>();
+
+        System.out.println("Starting Alpha-Beta Search...\n");
+
+        double optimalScore =
+                runAlphaBeta(
+                        rootNode,
+                        Double.NEGATIVE_INFINITY,
+                        Double.POSITIVE_INFINITY,
+                        true,
+                        cutBranches);
+
+        System.out.println(
+                "Search completed successfully.");
+        System.out.println(
+                "Optimal utility value: " + (int) optimalScore);
+        System.out.println(
+                "Pruned branches: " + cutBranches);
+
+        StringBuilder graphOutput = new StringBuilder();
+
+        graphOutput.append("digraph G {\n");
+        graphOutput.append("    rankdir=TB;\n");
+
+        generateDotGraph(
+                rootNode,
+                graphOutput,
+                cutBranches);
+
+        graphOutput.append("}\n");
+
+        System.out.println("\nGenerated DOT Graph:\n");
+        System.out.println(graphOutput.toString());
+    }
+}

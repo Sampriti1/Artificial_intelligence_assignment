@@ -1,0 +1,368 @@
+import java.awt.*;
+import java.awt.geom.*;
+import javax.swing.*;
+
+public class TicTacToe extends JFrame {
+    private int[] arenaState = new int[9]; // 0 = Blank, 1 = User (Orb), 2 = Engine (Cube)
+    private final int BLANK = 0, USER_ID = 1, ENGINE_ID = 2;
+    private boolean isUserTurn = true;
+    private String currentMessage = "YOUR TURN";
+    private String processLog = "Awaiting move...";
+
+    private final Color COLOR_DARK_BG = Color.decode("#05070B");
+    private final Color COLOR_CARD_BG = Color.decode("#0E161F");
+    private final Color COLOR_CYAN = Color.decode("#14B8A6");
+    private final Color COLOR_LIGHT_TXT = Color.decode("#E2E8F0");
+    private final Color COLOR_MUTED_TXT = Color.decode("#64748B");
+
+    private GameGridDisplay gridDisplay;
+    private JLabel lblStatusMonitor, lblProcessMonitor;
+
+    public TicTacToe() {
+        setTitle("Tic-Tac-Toe Challenge");
+        setSize(850, 580);
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setLocationRelativeTo(null);
+        getContentPane().setBackground(COLOR_DARK_BG);
+        setLayout(new BorderLayout());
+
+        JPanel topBanner = new JPanel(new BorderLayout());
+        topBanner.setBackground(COLOR_DARK_BG);
+        topBanner.setBorder(BorderFactory.createEmptyBorder(25, 40, 10, 40));
+
+        JLabel mainHeading = new JLabel("TIC-TAC-TOE: MINIMAX CHALLENGE", JLabel.LEFT);
+        mainHeading.setFont(new Font("Segoe UI", Font.BOLD, 22));
+        mainHeading.setForeground(COLOR_CYAN);
+        topBanner.add(mainHeading, BorderLayout.WEST);
+
+        JPanel keyIndicatorPanel = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                super.paintComponent(g);
+                Graphics2D g2d = (Graphics2D) g;
+                g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2d.setFont(new Font("Segoe UI", Font.BOLD, 12));
+                g2d.setColor(COLOR_LIGHT_TXT);
+                g2d.drawString("HUMAN:", 5, 22);
+                renderIcon(g2d, 60, 5, 24, 1);
+                g2d.setColor(COLOR_LIGHT_TXT);
+                g2d.drawString("AI:", 95, 22);
+                renderIcon(g2d, 120, 5, 24, 2);
+            }
+        };
+        keyIndicatorPanel.setPreferredSize(new Dimension(160, 35));
+        keyIndicatorPanel.setBackground(COLOR_DARK_BG);
+        topBanner.add(keyIndicatorPanel, BorderLayout.EAST);
+        add(topBanner, BorderLayout.NORTH);
+
+        JPanel centralWorkspace = new JPanel(new GridBagLayout());
+        centralWorkspace.setBackground(COLOR_DARK_BG);
+        GridBagConstraints layoutConstraints = new GridBagConstraints();
+
+        gridDisplay = new GameGridDisplay();
+        layoutConstraints.gridx = 0; layoutConstraints.gridy = 0;
+        layoutConstraints.weightx = 0.6; layoutConstraints.weighty = 1.0;
+        layoutConstraints.fill = GridBagConstraints.BOTH;
+        layoutConstraints.insets = new Insets(10, 40, 20, 20);
+        centralWorkspace.add(gridDisplay, layoutConstraints);
+
+        JPanel rightControlPanel = new JPanel();
+        rightControlPanel.setLayout(new BoxLayout(rightControlPanel, BoxLayout.Y_AXIS));
+        rightControlPanel.setBackground(COLOR_DARK_BG);
+        rightControlPanel.setPreferredSize(new Dimension(320, 400));
+
+        JPanel statusCard = buildInfoModule("STATUS MONITOR", lblStatusMonitor = new JLabel("GAME ACTIVE"));
+        lblStatusMonitor.setForeground(COLOR_CYAN);
+        rightControlPanel.add(statusCard);
+        rightControlPanel.add(Box.createVerticalStrut(20));
+
+        JPanel algorithmCard = buildInfoModule("MINIMAX ALGORITHM ENGINE", lblProcessMonitor = new JLabel("<html>Engine Idle.<br>Waiting for Human Move.</html>"));
+        rightControlPanel.add(algorithmCard);
+        rightControlPanel.add(Box.createVerticalStrut(35));
+
+        JButton btnSystemReset = new JButton("RESET SYSTEM MATRIX");
+        btnSystemReset.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        btnSystemReset.setBackground(COLOR_CARD_BG);
+        btnSystemReset.setForeground(COLOR_LIGHT_TXT);
+        btnSystemReset.setFocusPainted(false);
+        btnSystemReset.setBorder(BorderFactory.createLineBorder(Color.decode("#334155"), 1));
+        btnSystemReset.setPreferredSize(new Dimension(300, 45));
+        btnSystemReset.setMaximumSize(new Dimension(300, 45));
+        btnSystemReset.addActionListener(e -> clearBoardState());
+        rightControlPanel.add(btnSystemReset);
+
+        layoutConstraints.gridx = 1; layoutConstraints.gridy = 0;
+        layoutConstraints.weightx = 0.4; layoutConstraints.weighty = 1.0;
+        layoutConstraints.insets = new Insets(10, 10, 20, 40);
+        centralWorkspace.add(rightControlPanel, layoutConstraints);
+
+        add(centralWorkspace, BorderLayout.CENTER);
+        setVisible(true);
+    }
+
+    private JPanel buildInfoModule(String headingTitle, JLabel detailContent) {
+        JPanel boxPanel = new JPanel();
+        boxPanel.setLayout(new BorderLayout());
+        boxPanel.setBackground(COLOR_CARD_BG);
+        boxPanel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(Color.decode("#1E293B"), 1),
+                BorderFactory.createEmptyBorder(15, 20, 15, 20)
+        ));
+        boxPanel.setMaximumSize(new Dimension(300, 110));
+        boxPanel.setPreferredSize(new Dimension(300, 110));
+
+        JLabel titleLabel = new JLabel(headingTitle);
+        titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        titleLabel.setForeground(COLOR_MUTED_TXT);
+        boxPanel.add(titleLabel, BorderLayout.NORTH);
+
+        detailContent.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        detailContent.setForeground(COLOR_LIGHT_TXT);
+        boxPanel.add(detailContent, BorderLayout.CENTER);
+
+        return boxPanel;
+    }
+
+    private void handleSquareSelection(int cellIndex) {
+        if (arenaState[cellIndex] == BLANK && isUserTurn && !hasMatchEnded()) {
+            arenaState[cellIndex] = USER_ID;
+            isUserTurn = false;
+            refreshDashboardView();
+            gridDisplay.repaint();
+
+            if (!hasMatchEnded()) {
+                Timer actionDelay = new Timer(450, e -> executeEngineStep());
+                actionDelay.setRepeats(false);
+                actionDelay.start();
+            }
+        }
+    }
+
+    private void executeEngineStep() {
+        int highestEvaluation = Integer.MIN_VALUE;
+        int chosenIndex = -1;
+
+        for (int cellPos = 0; cellPos < 9; cellPos++) {
+            if (arenaState[cellPos] == BLANK) {
+                arenaState[cellPos] = ENGINE_ID;
+                int routeScore = runMinimax(arenaState, 0, false);
+                arenaState[cellPos] = BLANK;
+                if (routeScore > highestEvaluation) {
+                    highestEvaluation = routeScore;
+                    chosenIndex = cellPos;
+                }
+            }
+        }
+
+        if (chosenIndex != -1) {
+            arenaState[chosenIndex] = ENGINE_ID;
+            processLog = "<html>AI selected slot index " + chosenIndex + "<br>Calculated Max weight value.</html>";
+        }
+
+        isUserTurn = true;
+        refreshDashboardView();
+        gridDisplay.repaint();
+    }
+
+    private int runMinimax(int[] virtualGrid, int recursionDepth, boolean maximizeTurn) {
+        int stateScore = scanGridMetrics(virtualGrid);
+        if (stateScore == 10) return stateScore - recursionDepth;
+        if (stateScore == -10) return stateScore + recursionDepth;
+        if (!isAnySquareOpen(virtualGrid)) return 0;
+
+        if (maximizeTurn) {
+            int optimalValue = Integer.MIN_VALUE;
+            for (int index = 0; index < 9; index++) {
+                if (virtualGrid[index] == BLANK) {
+                    virtualGrid[index] = ENGINE_ID;
+                    optimalValue = Math.max(optimalValue, runMinimax(virtualGrid, recursionDepth + 1, false));
+                    virtualGrid[index] = BLANK;
+                }
+            }
+            return optimalValue;
+        } else {
+            int optimalValue = Integer.MAX_VALUE;
+            for (int index = 0; index < 9; index++) {
+                if (virtualGrid[index] == BLANK) {
+                    virtualGrid[index] = USER_ID;
+                    optimalValue = Math.min(optimalValue, runMinimax(virtualGrid, recursionDepth + 1, true));
+                    virtualGrid[index] = BLANK;
+                }
+            }
+            return optimalValue;
+        }
+    }
+
+    private boolean hasMatchEnded() {
+        int matchingResult = scanGridMetrics(arenaState);
+        return (matchingResult != 0) || !isAnySquareOpen(arenaState);
+    }
+
+    private int scanGridMetrics(int[] dynamicGrid) {
+        int[][] winningSequences = {{0,1,2},{3,4,5},{6,7,8},{0,3,6},{1,4,7},{2,5,8},{0,4,8},{2,4,6}};
+        for (int[] combo : winningSequences) {
+            if (dynamicGrid[combo[0]] != BLANK && dynamicGrid[combo[0]] == dynamicGrid[combo[1]] && dynamicGrid[combo[0]] == dynamicGrid[combo[2]]) {
+                return (dynamicGrid[combo[0]] == ENGINE_ID) ? 10 : -10;
+            }
+        }
+        return 0;
+    }
+
+    private boolean isAnySquareOpen(int[] targetGrid) {
+        for (int elements : targetGrid) if (elements == BLANK) return true;
+        return false;
+    }
+
+    private void refreshDashboardView() {
+        int victoryCode = scanGridMetrics(arenaState);
+        if (victoryCode == -10) {
+            lblStatusMonitor.setText("HUMAN PLAYER WINS!");
+            lblStatusMonitor.setForeground(COLOR_CYAN);
+        } else if (victoryCode == 10) {
+            lblStatusMonitor.setText("SYSTEM OVERLORD WINS!");
+            lblStatusMonitor.setForeground(Color.decode("#F43F5E"));
+        } else if (!isAnySquareOpen(arenaState)) {
+            lblStatusMonitor.setText("STALEMATE // DRAW GAME");
+            lblStatusMonitor.setForeground(COLOR_MUTED_TXT);
+        } else {
+            lblStatusMonitor.setText(isUserTurn ? "YOUR MOVE" : "AI COMPUTING...");
+            lblStatusMonitor.setForeground(isUserTurn ? COLOR_CYAN : Color.decode("#E67E22"));
+        }
+        lblProcessMonitor.setText(processLog);
+    }
+
+    private void clearBoardState() {
+        arenaState = new int[9];
+        isUserTurn = true;
+        processLog = "Engine Resetted. Awaiting initialization.";
+        refreshDashboardView();
+        gridDisplay.repaint();
+    }
+
+    private static void renderIcon(Graphics2D ctx, int horizontalPos, int verticalPos, int dimensions, int designPattern) {
+        if (designPattern == 0) return;
+
+        ctx.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        double scalingFactor = dimensions / 100.0;
+        AffineTransform defaultTransform = ctx.getTransform();
+        ctx.translate(horizontalPos, verticalPos);
+        ctx.scale(scalingFactor, scalingFactor);
+
+        if (designPattern == 1) { // Pattern 1: Circular Vector Design
+            Color emeraldFill = Color.decode("#529B82");
+            Color amberTrimming = Color.decode("#C19C45");
+
+            ctx.setColor(emeraldFill);
+            ctx.fill(new Ellipse2D.Double(2, 2, 96, 96));
+            ctx.setColor(Color.BLACK);
+            ctx.setStroke(new BasicStroke(4f));
+            ctx.draw(new Ellipse2D.Double(2, 2, 96, 96));
+
+            ctx.setColor(amberTrimming);
+            ctx.fill(new Arc2D.Double(2, 22, 30, 56, 90, 180, Arc2D.CHORD));
+            ctx.fill(new Arc2D.Double(68, 22, 30, 56, 270, 180, Arc2D.CHORD));
+
+            ctx.setColor(Color.BLACK);
+            ctx.draw(new Arc2D.Double(2, 22, 30, 56, 90, 180, Arc2D.CHORD));
+            ctx.draw(new Arc2D.Double(68, 22, 30, 56, 270, 180, Arc2D.CHORD));
+            ctx.draw(new Line2D.Double(50, 2, 50, 98));
+            ctx.draw(new Arc2D.Double(15, 2, 70, 50, 180, 180, Arc2D.OPEN));
+
+            ctx.setStroke(new BasicStroke(5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            ctx.draw(new Line2D.Double(28, 32, 42, 32));
+            ctx.draw(new Line2D.Double(58, 32, 72, 32));
+            ctx.draw(new Line2D.Double(44, 45, 50, 55));
+            ctx.draw(new Line2D.Double(56, 45, 50, 55));
+
+        } else if (designPattern == 2) { // Pattern 2: Angular Vector Design
+            Color goldenFill = Color.decode("#D2A454");
+            Color fieryTrimming = Color.decode("#C85B28");
+
+            ctx.setColor(goldenFill);
+            ctx.fill(new Rectangle2D.Double(2, 2, 96, 96));
+            ctx.setColor(Color.BLACK);
+            ctx.setStroke(new BasicStroke(4f));
+            ctx.draw(new Rectangle2D.Double(2, 2, 96, 96));
+
+            ctx.setColor(fieryTrimming);
+            ctx.fill(new Ellipse2D.Double(36, 32, 28, 28));
+            ctx.setColor(Color.BLACK);
+            ctx.draw(new Ellipse2D.Double(36, 32, 28, 28));
+
+            int[] boundsLeftX = {2, 28, 28, 2};
+            int[] boundsLeftY = {65, 52, 98, 98};
+            ctx.setColor(fieryTrimming);
+            ctx.fillPolygon(boundsLeftX, boundsLeftY, 4);
+            ctx.setColor(Color.BLACK);
+            ctx.drawPolygon(boundsLeftX, boundsLeftY, 4);
+
+            int[] boundsRightX = {98, 72, 72, 98};
+            int[] boundsRightY = {65, 52, 98, 98};
+            ctx.setColor(fieryTrimming);
+            ctx.fillPolygon(boundsRightX, boundsRightY, 4);
+            ctx.setColor(Color.BLACK);
+            ctx.drawPolygon(boundsRightX, boundsRightY, 4);
+
+            ctx.setStroke(new BasicStroke(4f));
+            ctx.draw(new Ellipse2D.Double(20, 12, 16, 16));
+            ctx.draw(new Ellipse2D.Double(64, 12, 16, 16));
+            ctx.draw(new Line2D.Double(16, 20, 32, 20));
+            ctx.draw(new Line2D.Double(68, 20, 84, 20));
+
+            ctx.draw(new Rectangle2D.Double(32, 68, 36, 14));
+            ctx.draw(new Line2D.Double(32, 75, 68, 75));
+        }
+
+        ctx.setTransform(defaultTransform);
+    }
+
+    private class GameGridDisplay extends JPanel {
+        public GameGridDisplay() {
+            setBackground(COLOR_DARK_BG);
+            addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mousePressed(java.awt.event.MouseEvent me) {
+                    int blockW = getWidth() / 3;
+                    int blockH = getHeight() / 3;
+                    int targetColumn = me.getX() / blockW;
+                    int targetRow = me.getY() / blockH;
+                    if (targetColumn >= 0 && targetColumn < 3 && targetRow >= 0 && targetRow < 3) {
+                        handleSquareSelection(targetRow * 3 + targetColumn);
+                    }
+                }
+            });
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2d = (Graphics2D) g;
+            g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+            int canvasW = getWidth();
+            int canvasH = getHeight();
+            int individualW = canvasW / 3;
+            int individualH = canvasH / 3;
+
+            g2d.setColor(COLOR_CARD_BG);
+            for (int rowPos = 0; rowPos < 3; rowPos++) {
+                for (int colPos = 0; colPos < 3; colPos++) {
+                    g2d.fill(new Rectangle2D.Double(colPos * individualW + 6, rowPos * individualH + 6, individualW - 12, individualH - 12));
+                }
+            }
+
+            int scaleSize = Math.min(individualW, individualH) - 40;
+            for (int index = 0; index < 9; index++) {
+                int rowPos = index / 3;
+                int colPos = index % 3;
+                int finalX = colPos * individualW + (individualW - scaleSize) / 2;
+                int finalY = rowPos * individualH + (individualH - scaleSize) / 2;
+                renderIcon(g2d, finalX, finalY, scaleSize, arenaState[index]);
+            }
+        }
+    }
+
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(TicTacToe::new);
+    }
+}
